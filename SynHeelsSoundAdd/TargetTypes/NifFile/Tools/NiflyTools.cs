@@ -78,7 +78,7 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
 
             // NOTE: nifly API calls below - verify against your bindings version
             var extra = new NiFloatExtraData();
-            extra.name.set("HH_OFFSET");
+            extra.name = new NiStringRef("HH_OFFSET");
             extra.floatData = sdtaZ;
             nif.AssignExtraData(sdtaShape, extra);
 
