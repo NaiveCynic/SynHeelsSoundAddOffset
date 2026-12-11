@@ -1,85 +1,158 @@
-using Mutagen.Bethesda;
-using Mutagen.Bethesda.Skyrim;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools;
+using nifly;
+using SynHeelsSoundAdd.TargetTypes.NifFileTargetType.ExtraDataTypes;
+using static nifly.niflycpp;
 
-namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType
+namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
 {
-    internal class NifFile : TargetTypeBase
+    public class NiflyTools
     {
-        protected override string Name => "Nif extradata reader";
-
-        // also check meshes of boots that already have the heel sound, when HH_OFFSET creation is on
-        protected override bool ProcessWhenSoundAlreadySet => Program.PatchSettings.Value.CreateMissingHhOffset;
-
-        static readonly Regex WeightSuffix = new(@"_([01])(\.nif)$", RegexOptions.IgnoreCase);
-
-        /// "...\boots_0.nif" -> "...\boots_1.nif" and vice versa. Null if the name has no weight suffix.
-        static string? GetWeightSibling(string subPath)
+        static readonly List<IExtraDataTypeBase> CheckersList = new()
         {
-            var m = WeightSuffix.Match(subPath);
-            if (!m.Success) return null;
-            var other = m.Groups[1].Value == "0" ? "1" : "0";
-            return subPath.Substring(0, m.Index) + "_" + other + m.Groups[2].Value;
+            new NIOHH(),
+            new RMHH(),
+        };
+
+        // TEMPORARY diagnostic: prints every extra data block found on every shape
+        static void DumpExtraData(string filePath)
+        {
+            var nif = new nifly.NifFile();
+            var res = nif.Load(filePath, new NifLoadOptions { isTerrain = false });
+            Console.WriteLine($"[HH_DIAG] Load result {res} (0 = ok), MinOffsetValue={Program.PatchSettings.Value.MinOffsetValue}: {filePath}");
+            if (res != 0) return;
+
+            var cache = new BlockCache(nif.GetHeader());
+            int shapeIndex = 0;
+            foreach (var shape in nif.GetShapes())
+            {
+                int refIndex = 0;
+                foreach (var r in shape.extraDataRefs.GetRefs())
+                {
+                    using (r)
+                    {
+                        if (r.IsEmpty())
+                        {
+                            Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: empty");
+                        }
+                        else
+                        {
+                            var s = cache.EditableBlockById<NiStringExtraData>(r.index);
+                            if (s != null)
+                            {
+                                using var n = s.name;
+                                using var v = s.stringData;
+                                Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: STRING name='{n.get()}' value='{v.get()}'");
+                            }
+                            else
+                            {
+                                var f = cache.EditableBlockById<NiFloatExtraData>(r.index);
+                                if (f != null)
+                                {
+                                    using var n = f.name;
+                                    Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: FLOAT name='{n.get()}' value={f.floatData}");
+                                }
+                                else
+                                {
+                                    Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: other block type");
+                                }
+                            }
+                        }
+                        refIndex++;
+                    }
+                }
+                shapeIndex++;
+            }
+            Console.WriteLine($"[HH_DIAG] {shapeIndex} shapes scanned");
         }
 
-        // TEMPORARY diagnostic: log why meshes matching this text are rejected
-        static void Diag(string? path, string message)
+        // examples of using: https://github.com/SteveTownsend/AllGUDMeshGen
+        public static bool IsFoundValidMarker(string filePath)
         {
-            if (path != null && path.Contains("dwarven", StringComparison.OrdinalIgnoreCase))
-                Console.WriteLine($"[HH_DIAG] {message}: {path}");
-        }
+            if (filePath.Contains("dwarven", StringComparison.OrdinalIgnoreCase)) DumpExtraData(filePath);
 
-        protected override bool IsValidArmor() { return true; }
+            var nifFile = new nifly.NifFile();
+            var loadResult = nifFile.Load(filePath, new NifLoadOptions { isTerrain = false });
+            if (loadResult != 0) return false; // nif cant be loaded
 
-        protected override bool IsValidArmorAddon()
-        {
-            if (ArmorAddon!.WorldModel == null) { Diag(ArmorAddon.EditorID, "No WorldModel"); return false; }
-            if (ArmorAddon.WorldModel.Female == null) { Diag(ArmorAddon.EditorID, "No Female model"); return false; }
+            var blockCache = new BlockCache(nifFile.GetHeader());
+            var shapes = nifFile.GetShapes();
+            foreach (var shape in shapes)
+            {
+                foreach (var extraDataRef in shape.extraDataRefs.GetRefs())
+                {
+                    using (extraDataRef)
+                    {
+                        if (extraDataRef.IsEmpty()) continue;
 
-            var fileSubPath = ArmorAddon.WorldModel.Female.File;
-            if (string.IsNullOrWhiteSpace(fileSubPath)) { Diag(ArmorAddon.EditorID, "Empty female path"); return false; }
+                        foreach (var checker in CheckersList) if (checker.IsValid(extraDataRef, blockCache)) return true;
+                    }
+                }
+            }
 
-            var filePath = Data!.State!.DataFolderPath + "\\meshes\\" + fileSubPath;
-            if (!File.Exists(filePath)) { Diag(fileSubPath, "File not found on disk (BSA or missing?)"); return false; }
-
-            if (NiflyTools.IsFoundValidMarker(filePath)) { Diag(fileSubPath, "Marker found"); return true; }
-
-            Diag(fileSubPath, "No valid marker found (name not SDTA, bad value, or below min offset)");
             return false;
         }
 
-        public override void AddSound()
+        /// Adds HH_OFFSET (= SDTA Z) to the shape holding SDTA if the NIF has no HH_OFFSET.
+        /// Returns true if a modified NIF was written to dstPath.
+        public static bool TryAddMissingHhOffset(string srcPath, string dstPath)
         {
-            base.AddSound();
-
-            var settings = Program.PatchSettings.Value;
-            if (!settings.CreateMissingHhOffset) return;
-
-            var sub = ArmorAddon!.WorldModel!.Female!.File;
-
-            // the record points at one weight variant, but the game uses both
-            var subPaths = new List<string> { sub };
-            var sibling = GetWeightSibling(sub);
-            if (sibling != null) subPaths.Add(sibling);
-
-            foreach (var subPath in subPaths)
+            var nif = new nifly.NifFile();
+            var loadResult = nif.Load(srcPath, new NifLoadOptions { isTerrain = false });
+            if (loadResult != 0)
             {
-                var src = Path.Combine(Data!.State!.DataFolderPath, "meshes", subPath);
-                if (!File.Exists(src)) continue;
-
-                var dst = string.IsNullOrWhiteSpace(settings.HhOffsetNifOutputFolder)
-                    ? src
-                    : Path.Combine(settings.HhOffsetNifOutputFolder, "meshes", subPath);
-
-                if (NiflyTools.TryAddMissingHhOffset(src, dst))
-                    Console.WriteLine($"Added HH_OFFSET to '{dst}'");
+                Console.WriteLine($"[HH_OFFSET] Load failed ({loadResult}): {srcPath}");
+                return false;
             }
+
+            var blockCache = new BlockCache(nif.GetHeader());
+            var shapes = nif.GetShapes();
+
+            bool hasHhOffset = false;
+            NiShape? sdtaShape = null;
+            float sdtaZ = 0;
+
+            foreach (var shape in shapes)
+            {
+                foreach (var extraDataRef in shape.extraDataRefs.GetRefs())
+                {
+                    using (extraDataRef)
+                    {
+                        if (extraDataRef.IsEmpty()) continue;
+
+                        if (new RMHH().IsValidIgnoringMin(extraDataRef, blockCache)) hasHhOffset = true;
+                        else if (sdtaShape == null && NIOHH.TryGetOffset(extraDataRef, blockCache, out var z))
+                        {
+                            sdtaShape = shape;
+                            sdtaZ = z;
+                        }
+                    }
+                }
+            }
+
+            if (hasHhOffset)
+            {
+                Console.WriteLine($"[HH_OFFSET] Already has HH_OFFSET, skipped: {srcPath}");
+                return false;
+            }
+            if (sdtaShape == null)
+            {
+                Console.WriteLine($"[HH_OFFSET] No SDTA data found, skipped: {srcPath}");
+                return false;
+            }
+
+            var extra = new NiFloatExtraData();
+            extra.name = new NiStringRef("HH_OFFSET");
+            extra.floatData = sdtaZ;
+            nif.AssignExtraData(sdtaShape, extra);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(dstPath)!);
+            var saveResult = nif.Save(dstPath, new NifSaveOptions());
+            Console.WriteLine($"[HH_OFFSET] Save result {saveResult} (0 = ok), Z={sdtaZ}: {dstPath}");
+            return saveResult == 0;
         }
     }
 }
