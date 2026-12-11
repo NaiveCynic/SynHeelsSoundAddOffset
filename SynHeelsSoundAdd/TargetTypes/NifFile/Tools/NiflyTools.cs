@@ -17,6 +17,10 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
             new RMHH(),
         };
 
+        // each mesh is analysed and edited only once, even when many armors share it
+        static readonly Dictionary<string, bool> MarkerCache = new(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> OffsetProcessed = new(StringComparer.OrdinalIgnoreCase);
+
         // TEMPORARY diagnostic: prints every extra data block found on every shape
         static void DumpExtraData(string filePath)
         {
@@ -72,8 +76,17 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
         // examples of using: https://github.com/SteveTownsend/AllGUDMeshGen
         public static bool IsFoundValidMarker(string filePath)
         {
+            if (MarkerCache.TryGetValue(filePath, out var cached)) return cached;
+
             if (filePath.Contains("dwarven", StringComparison.OrdinalIgnoreCase)) DumpExtraData(filePath);
 
+            var result = ScanForMarker(filePath);
+            MarkerCache[filePath] = result;
+            return result;
+        }
+
+        static bool ScanForMarker(string filePath)
+        {
             var nifFile = new nifly.NifFile();
             var loadResult = nifFile.Load(filePath, new NifLoadOptions { isTerrain = false });
             if (loadResult != 0) return false; // nif cant be loaded
@@ -100,6 +113,8 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
         /// Returns true if a modified NIF was written to dstPath.
         public static bool TryAddMissingHhOffset(string srcPath, string dstPath)
         {
+            if (!OffsetProcessed.Add(srcPath)) return false; // this mesh was already handled
+
             var nif = new nifly.NifFile();
             var loadResult = nif.Load(srcPath, new NifLoadOptions { isTerrain = false });
             if (loadResult != 0)
@@ -148,6 +163,9 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
             extra.name = new NiStringRef("HH_OFFSET");
             extra.floatData = sdtaZ;
             nif.AssignExtraData(sdtaShape, extra);
+
+            // The NifFile now owns this block. Stop the C# wrapper from freeing it a second time.
+            GC.SuppressFinalize(extra);
 
             Directory.CreateDirectory(Path.GetDirectoryName(dstPath)!);
             var saveResult = nif.Save(dstPath, new NifSaveOptions());
