@@ -18,7 +18,7 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.ExtraDataTypes
 
             using var name = data.name;
             using var value = data.stringData;
-            if (!string.Equals(name.get(), "SDTA", StringComparison.OrdinalIgnoreCase)) return false;
+            if (name.get() != "SDTA") return false;
 
             var match = SdtaRegex.Match(value.get());
             if (!match.Success) return false;
