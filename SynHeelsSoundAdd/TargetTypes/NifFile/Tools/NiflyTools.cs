@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -47,7 +47,12 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
         public static bool TryAddMissingHhOffset(string srcPath, string dstPath)
         {
             var nif = new nifly.NifFile();
-            if (nif.Load(srcPath, new NifLoadOptions { isTerrain = false }) != 0) return false;
+            var loadResult = nif.Load(srcPath, new NifLoadOptions { isTerrain = false });
+            if (loadResult != 0)
+            {
+                Console.WriteLine($"[HH_OFFSET] Load failed ({loadResult}): {srcPath}");
+                return false;
+            }
 
             var blockCache = new BlockCache(nif.GetHeader());
             var shapes = nif.GetShapes();
@@ -74,16 +79,26 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
                 }
             }
 
-            if (hasHhOffset || sdtaShape == null) return false;
+            if (hasHhOffset)
+            {
+                Console.WriteLine($"[HH_OFFSET] Already has HH_OFFSET, skipped: {srcPath}");
+                return false;
+            }
+            if (sdtaShape == null)
+            {
+                Console.WriteLine($"[HH_OFFSET] No SDTA data found, skipped: {srcPath}");
+                return false;
+            }
 
-            // NOTE: nifly API calls below - verify against your bindings version
             var extra = new NiFloatExtraData();
             extra.name = new NiStringRef("HH_OFFSET");
             extra.floatData = sdtaZ;
             nif.AssignExtraData(sdtaShape, extra);
 
             Directory.CreateDirectory(Path.GetDirectoryName(dstPath)!);
-            return nif.Save(dstPath, new NifSaveOptions()) == 0;
+            var saveResult = nif.Save(dstPath, new NifSaveOptions());
+            Console.WriteLine($"[HH_OFFSET] Save result {saveResult} (0 = ok), Z={sdtaZ}: {dstPath}");
+            return saveResult == 0;
         }
     }
 }
