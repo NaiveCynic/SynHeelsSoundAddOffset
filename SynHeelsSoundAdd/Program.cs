@@ -63,9 +63,9 @@ namespace SynHeelsSoundAdd
                 {
                     if (!targetType.IsFound(armorGetter)) continue;
 
-                    patchedCount++;
+                    if (!targetType.SoundAlreadySet) patchedCount++; // only count boots where the sound was actually set
                     targetType.AddSound();
-                    break; // sound added
+                    break; // handled
                 }
             }
 
