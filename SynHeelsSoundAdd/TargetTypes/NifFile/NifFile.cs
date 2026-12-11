@@ -13,6 +13,9 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType
     {
         protected override string Name => "Nif extradata reader";
 
+        // also check meshes of boots that already have the heel sound, when HH_OFFSET creation is on
+        protected override bool ProcessWhenSoundAlreadySet => Program.PatchSettings.Value.CreateMissingHhOffset;
+
         protected override bool IsValidArmor() { return true; }
 
         protected override bool IsValidArmorAddon()
@@ -36,7 +39,6 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType
             base.AddSound();
 
             var s = Program.PatchSettings.Value;
-            Console.WriteLine($"[HH_OFFSET] NIF path reached. CreateMissingHhOffset={s.CreateMissingHhOffset}");
             if (!s.CreateMissingHhOffset) return;
 
             var sub = ArmorAddon!.WorldModel!.Female!.File;
