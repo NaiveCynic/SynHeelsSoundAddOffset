@@ -1,4 +1,4 @@
-﻿using Mutagen.Bethesda;
+using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using Mutagen.Bethesda.Synthesis;
@@ -26,11 +26,21 @@ namespace SynHeelsSoundAdd.TargetTypes
         protected IArmorGetter? Armor;
 
         protected abstract string Name { get; }
+
+        /// True if the matched armor addon already had the heel sound when IsFound ran.
+        public bool SoundAlreadySet { get; private set; }
+
+        /// Types that do more than set the sound (e.g. mesh edits) can return true
+        /// to still be processed when the sound is already set.
+        protected virtual bool ProcessWhenSoundAlreadySet => false;
+
         public bool IsFound(IArmorGetter armor)
         {
             if (!IsValid) return false;
 
             Armor = armor;
+            ArmorAddon = null;
+            SoundAlreadySet = false;
 
             if (!IsValidArmor() 
                 || Armor.Armature == null 
@@ -39,9 +49,10 @@ namespace SynHeelsSoundAdd.TargetTypes
 
             GetArmorAddon();
 
-            if (ArmorAddon == null
-                || !IsValidArmorAddon()
-                || ArmorAddon.FootstepSound.FormKey == Data!.HighHeelSoundFormKey) return false;
+            if (ArmorAddon == null || !IsValidArmorAddon()) return false;
+
+            SoundAlreadySet = ArmorAddon.FootstepSound.FormKey == Data!.HighHeelSoundFormKey;
+            if (SoundAlreadySet && !ProcessWhenSoundAlreadySet) return false;
 
             return true;
         }
@@ -64,8 +75,10 @@ namespace SynHeelsSoundAdd.TargetTypes
             }
         }
 
-        public void AddSound()
+        public virtual void AddSound()
         {
+            if (SoundAlreadySet) return; // nothing to change in the plugin
+
             var armorReportName = Armor == null ? $"'{ArmorAddon!.EditorID}|{ArmorAddon!.FormKey}'" : $"'{Armor!.EditorID}|{Armor!.FormKey}'";
             Console.WriteLine($"Set heels sound for {armorReportName} using '{Name}'");
             Data!.State!.PatchMod.ArmorAddons.GetOrAddAsOverride(ArmorAddon!).FootstepSound.FormKey = Data.HighHeelSoundFormKey;

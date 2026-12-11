@@ -13,5 +13,12 @@ namespace SynHeelsSoundAdd
         public FormLink<IFootstepSetGetter> FootstepSoundSet = FormKey.Factory("004527:Heels Sound.esm");
         [SynthesisTooltip("Minimal valid offset value to add heels sound. 0 = any")]
         public float MinOffsetValue = 0;
+
+        [SynthesisSettingName("Create missing HH_OFFSET")]
+        [SynthesisTooltip("If a NIF has NIOHH SDTA data but no HH_OFFSET, write a copy with HH_OFFSET added (value = SDTA Z offset).")]
+        public bool CreateMissingHhOffset = false;
+
+        [SynthesisTooltip("Folder where modified NIFs are written (meshes\\... subpath is preserved). Empty = overwrite original in Data\\meshes.")]
+        public string HhOffsetNifOutputFolder = "";
     }
 }
