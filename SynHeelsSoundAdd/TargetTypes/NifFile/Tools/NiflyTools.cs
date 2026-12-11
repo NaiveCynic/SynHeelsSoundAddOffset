@@ -41,5 +41,49 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
 
             return false;
         }
+
+        /// Adds HH_OFFSET (= SDTA Z) to the shape holding SDTA if the NIF has no HH_OFFSET.
+        /// Returns true if a modified NIF was written to dstPath.
+        public static bool TryAddMissingHhOffset(string srcPath, string dstPath)
+        {
+            var nif = new nifly.NifFile();
+            if (nif.Load(srcPath, new NifLoadOptions { isTerrain = false }) != 0) return false;
+
+            var blockCache = new BlockCache(nif.GetHeader());
+            var shapes = nif.GetShapes();
+
+            bool hasHhOffset = false;
+            NiShape? sdtaShape = null;
+            float sdtaZ = 0;
+
+            foreach (var shape in shapes)
+            {
+                foreach (var extraDataRef in shape.extraDataRefs.GetRefs())
+                {
+                    using (extraDataRef)
+                    {
+                        if (extraDataRef.IsEmpty()) continue;
+
+                        if (new RMHH().IsValidIgnoringMin(extraDataRef, blockCache)) hasHhOffset = true;
+                        else if (sdtaShape == null && NIOHH.TryGetOffset(extraDataRef, blockCache, out var z))
+                        {
+                            sdtaShape = shape;
+                            sdtaZ = z;
+                        }
+                    }
+                }
+            }
+
+            if (hasHhOffset || sdtaShape == null) return false;
+
+            // NOTE: nifly API calls below - verify against your bindings version
+            var extra = new NiFloatExtraData();
+            extra.name.set("HH_OFFSET");
+            extra.floatData = sdtaZ;
+            nif.AssignExtraData(sdtaShape, extra);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(dstPath)!);
+            return nif.Save(dstPath, new NifSaveOptions()) == 0;
+        }
     }
 }
