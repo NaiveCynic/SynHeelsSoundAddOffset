@@ -30,5 +30,22 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType
 
             return false;
         }
+
+        public override void AddSound()
+        {
+            base.AddSound();
+
+            var s = Program.PatchSettings.Value;
+            if (!s.CreateMissingHhOffset) return;
+
+            var sub = ArmorAddon!.WorldModel!.Female!.File;
+            var src = Path.Combine(Data!.State!.DataFolderPath, "meshes", sub);
+            var dst = string.IsNullOrWhiteSpace(s.HhOffsetNifOutputFolder)
+                ? src
+                : Path.Combine(s.HhOffsetNifOutputFolder, "meshes", sub);
+
+            if (NiflyTools.TryAddMissingHhOffset(src, dst))
+                Console.WriteLine($"Added HH_OFFSET to '{dst}'");
+        }
     }
 }
