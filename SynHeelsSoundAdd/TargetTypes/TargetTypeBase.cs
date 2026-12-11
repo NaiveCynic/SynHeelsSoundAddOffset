@@ -64,7 +64,7 @@ namespace SynHeelsSoundAdd.TargetTypes
             }
         }
 
-        public void AddSound()
+        public virtual void AddSound()
         {
             var armorReportName = Armor == null ? $"'{ArmorAddon!.EditorID}|{ArmorAddon!.FormKey}'" : $"'{Armor!.EditorID}|{Armor!.FormKey}'";
             Console.WriteLine($"Set heels sound for {armorReportName} using '{Name}'");
