@@ -17,9 +17,63 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.Tools
             new RMHH(),
         };
 
+        // TEMPORARY diagnostic: prints every extra data block found on every shape
+        static void DumpExtraData(string filePath)
+        {
+            var nif = new nifly.NifFile();
+            var res = nif.Load(filePath, new NifLoadOptions { isTerrain = false });
+            Console.WriteLine($"[HH_DIAG] Load result {res} (0 = ok), MinOffsetValue={Program.PatchSettings.Value.MinOffsetValue}: {filePath}");
+            if (res != 0) return;
+
+            var cache = new BlockCache(nif.GetHeader());
+            int shapeIndex = 0;
+            foreach (var shape in nif.GetShapes())
+            {
+                int refIndex = 0;
+                foreach (var r in shape.extraDataRefs.GetRefs())
+                {
+                    using (r)
+                    {
+                        if (r.IsEmpty())
+                        {
+                            Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: empty");
+                        }
+                        else
+                        {
+                            var s = cache.EditableBlockById<NiStringExtraData>(r.index);
+                            if (s != null)
+                            {
+                                using var n = s.name;
+                                using var v = s.stringData;
+                                Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: STRING name='{n.get()}' value='{v.get()}'");
+                            }
+                            else
+                            {
+                                var f = cache.EditableBlockById<NiFloatExtraData>(r.index);
+                                if (f != null)
+                                {
+                                    using var n = f.name;
+                                    Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: FLOAT name='{n.get()}' value={f.floatData}");
+                                }
+                                else
+                                {
+                                    Console.WriteLine($"[HH_DIAG]   shape {shapeIndex} ref {refIndex}: other block type");
+                                }
+                            }
+                        }
+                        refIndex++;
+                    }
+                }
+                shapeIndex++;
+            }
+            Console.WriteLine($"[HH_DIAG] {shapeIndex} shapes scanned");
+        }
+
         // examples of using: https://github.com/SteveTownsend/AllGUDMeshGen
         public static bool IsFoundValidMarker(string filePath)
         {
+            if (filePath.Contains("dwarven", StringComparison.OrdinalIgnoreCase)) DumpExtraData(filePath);
+
             var nifFile = new nifly.NifFile();
             var loadResult = nifFile.Load(filePath, new NifLoadOptions { isTerrain = false });
             if (loadResult != 0) return false; // nif cant be loaded
