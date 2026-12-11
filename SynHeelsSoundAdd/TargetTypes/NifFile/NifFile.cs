@@ -28,30 +28,20 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType
             return subPath.Substring(0, m.Index) + "_" + other + m.Groups[2].Value;
         }
 
-        // TEMPORARY diagnostic: log why meshes matching this text are rejected
-        static void Diag(string? path, string message)
-        {
-            if (path != null && path.Contains("dwarven", StringComparison.OrdinalIgnoreCase))
-                Console.WriteLine($"[HH_DIAG] {message}: {path}");
-        }
-
         protected override bool IsValidArmor() { return true; }
 
         protected override bool IsValidArmorAddon()
         {
-            if (ArmorAddon!.WorldModel == null) { Diag(ArmorAddon.EditorID, "No WorldModel"); return false; }
-            if (ArmorAddon.WorldModel.Female == null) { Diag(ArmorAddon.EditorID, "No Female model"); return false; }
+            if (ArmorAddon!.WorldModel == null) return false;
+            if (ArmorAddon.WorldModel.Female == null) return false;
 
             var fileSubPath = ArmorAddon.WorldModel.Female.File;
-            if (string.IsNullOrWhiteSpace(fileSubPath)) { Diag(ArmorAddon.EditorID, "Empty female path"); return false; }
+            if (string.IsNullOrWhiteSpace(fileSubPath)) return false;
 
             var filePath = Data!.State!.DataFolderPath + "\\meshes\\" + fileSubPath;
-            if (!File.Exists(filePath)) { Diag(fileSubPath, "File not found on disk (BSA or missing?)"); return false; }
+            if (!File.Exists(filePath)) return false;
 
-            if (NiflyTools.IsFoundValidMarker(filePath)) { Diag(fileSubPath, "Marker found"); return true; }
-
-            Diag(fileSubPath, "No valid marker found (name not SDTA, bad value, or below min offset)");
-            return false;
+            return NiflyTools.IsFoundValidMarker(filePath);
         }
 
         public override void AddSound()
