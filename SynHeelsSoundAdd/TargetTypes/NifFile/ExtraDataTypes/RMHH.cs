@@ -18,5 +18,13 @@ namespace SynHeelsSoundAdd.TargetTypes.NifFileTargetType.ExtraDataTypes
 
             return true;
         }
+
+        public bool IsValidIgnoringMin(NiBlockRefNiExtraData extraDataRef, BlockCache blockCache)
+        {
+            var d = blockCache.EditableBlockById<NiFloatExtraData>(extraDataRef.index);
+            if (d == null) return false;
+            using var name = d.name;
+            return name.get() == "HH_OFFSET";
+        }
     }
 }
